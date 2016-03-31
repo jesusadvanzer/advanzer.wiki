@@ -7,6 +7,24 @@ Primero se valida si hay sesión activa <pre>$this->valida_sesion();</pre> la cu
     redirect('login');</pre> que en resumen es que si no existe sesión registrada redirige al login y si existe sesión activa carga la información del colaborador, de la evaluación (si existe) y renderea lo anterior en la vista <i>main/index</i><pre>$data['colaborador'] = $this->user_model->searchById($this->session->userdata('id'));
 $data['evaluacion'] = $this->evaluacion_model->getEvaluacionAnual();
 $this->layout->view('main/index', $data);</pre>
+Se carga la información del Colabrador y se consulta si tiene solicitudes pendientes por autorizar al igual que las solicitudes propias pendientes por resolver<pre>$data['auth_pendientes'] = $this->user_model->solicitudes_pendientes($this->session->userdata('id'));
+    	$cont=0;
+    	foreach ($data['auth_pendientes'] as $solicitud)
+    		if(!in_array($solicitud->estatus,array(0,3,4)) || $solicitud->desde == (String)date('Y-m-d'))
+    			$cont++;
+    	$data['solicitudes_pendientes'] = $this->user_model->solicitudesByColaborador($this->session->userdata('id'));
+    	$data['cont_pendientes']=$cont;
+    	$cont=0;
+    	foreach ($data['solicitudes_pendientes'] as $solicitud)
+    		if(in_array($solicitud->estatus,array(1,2)))
+    			$cont++;
+    	$data['cont_solicitudes']=$cont;
+    	$cont=0;
+		foreach ($data['solicitudes_pendientes'] as $solicitud)
+    		if(in_array($solicitud->estatus,array(1,2)))
+				$cont++;
+		$data['cont']=$cont;</pre>Se hace lo mismo para las requisiciones<pre>$data['requisiciones'] = $this->requisicion_model->getByColaborador($this->session->userdata('id'));
+    	$data['requisiciones_pendientes'] = $this->requisicion_model->getPendientesByColaborador($this->session->userdata('id'));</pre>
 
 >> ####login()
 Se incluye código para utilizar la api de google incluyendo los datos del proyecto creado en Google Developer Console y unas validaciones propias de la api:<pre>include_once APPPATH . "libraries/google-api-php-client-master/src/Google/autoload.php";
@@ -70,6 +88,9 @@ if ($client->getAccessToken()) {
 	$authUrl = $client->createAuthUrl();
 	$data['authUrl'] = $authUrl;
 }</pre>
+
+>> ####historial()
+Se consulta el historial de desempeño del colaborador y se muestra
 
 >> ####logout()
 Se borra el registro de la sesión y el token de acceso de google: <pre>unset($_SESSION['access_token']);
@@ -229,6 +250,18 @@ $(document).ready(function() {
 });
 \<script></pre>
 
+>> ####vacation_expired()
+Revisa vacaciones expiradas y las elimina de base de datos
+
+>> ####vacation_register()
+Revisa fechas de ingreso y registra los días y su fecha de vencimiento en base de datos
+
+>> ####solicitud_expired()
+Revisa plazo(30 días) desde el último seguimiento a las solicitudes y si no se han resuelto las cancela
+
+>> ####inicia_vacaciones()
+Revisa vacaciones autorizadas y las descuenta de base de datos de cada colaborador
+
 > ###Area.php
 En éste controlador se administran las Áreas de la organización.
 
@@ -313,3 +346,123 @@ Herramienta de resumen para gerentes y superiores que tengan subordinados y ver 
 obtener resultado en tiempo real de gerentes o superiores de evaluación 360 para graficar y dibujar tabla de comentarios
 >> ####captura()
 Sube al servidor archivos de respaldo de Compromisos Internos durante el proceso de evaluación y envía el archivo adjunto vía correo electrónico a Capital Humano
+
+> ###Requisición.php
+>> ####index()
+Muestra el listado de las requisiciones levantadas o las que tiene pendiente de aprobar
+>> ####ver()
+Muestra el detalle de la requisición y la distingue si es de Adv/Ent o si es de Colocación Externa, se puede administrar desde la vista de cada tipo de requisición
+>> ####choose()
+Pre pantalla para levantar requisición
+>> ####nueva() y nueva_externa()
+Formulario de captura de nuevas requisiciones
+>> ####guardar()
+Guarda la información en BD dependiendo del tipo de requisición y envía respectiva notificación
+>> ####update()
+Actualiza la información realizada por la persona que levante la requisición y envía la notificación pertinente por correo
+>> ####react()
+Vuelve a activar la requisición que se ha puesto en estatus "Stand By" y envía notificación a colaborador que requisita o área de Capital Humano según corresponda
+>> ####set_costo()
+Se usa para registrar Costo Propuesta en requisiciones de colocación externa y envía notificación pertinente
+>> ####ch_estatus()
+Modifica el estatus mediante llamada AJAX y notifica por correo al siguiente dentro del proceso de cada requisición
+>> ####rechaza()
+Rechazar/Cancelar requisición y notificar
+>> ####cerrar()
+Cierra la requisición y notifica al colaborador que requisita
+>> ####sendMail()
+Envía el mensaje que pasa por parámetro a el(los) destinatario(s)
+>> ####check_to_cancel()
+Al igual que las requisiciones, verifica cuando no se le haya dado seguimiento a la requisición dentro de un plazo(30 días) y la cancela
+>> ####exportar()
+Escoge cual formato exportar dependiendo el tipo de la requisición
+
+> ###Servicio.php
+>> ####historial()
+Carga todas las solicitudes del colaborador en base al tipo solicitado  - EL render va dentro del easy-modal
+>> ####ver()
+Muestra el detalle de la solicitud y permite administrarla - El render va dentro del easy-modal
+>> ####resolver()
+Muestra el detalle de la solicitud y permite resolver la solicitud (autorizar o rechazar)- El render va dentro del easy-modal
+>> ####formato_comprobacion()
+>> ####getViaticosInfo()
+Cargar información de despósito del anticipo por centro de costo
+>> ####viaticos_gastos()
+Políticas de Viáticos y Comprobación de Gastos
+>> ####permiso()
+Políticas de Permisos de Ausencia
+>> ####solicitudes()
+Carga las solicitudes que ha registrado el colaborador
+>> ####solicitudes_pendientes()
+Carga las solicitudes pendientes de resolver
+>> ####vacaciones()
+Políticas de Vacaciones y Cálculo de días generados del año en curso<pre>$ingreso=new DateTime($result->fecha_ingreso);
+		$hoy=new DateTime(date('Y-m-d'));
+		$diff = $ingreso->diff($hoy);
+		switch($diff->y){
+			case 0:
+				$dias=0;
+				$dias2=6;
+				$disponibles=floor(($diff->days-($diff->y*365))*6/365);
+				break;
+			case 1:
+				$dias=6;
+				$dias2=8;
+				break;
+			case 2:
+				$dias=8;
+				$dias2=10;
+				break;
+			case 3:
+				$dias=10;
+				$dias2=12;
+				break;
+			case 4:case 5:case 6:case 7:case 8:
+				$dias=10;
+				$dias2=14;
+				break;
+			case 9:case 10:case 11:case 12:case 13:
+				$dias=14;
+				$dias2=16;
+				break;
+			case 14:case 15:case 16:case 17:case 18:
+				$dias=16;
+				$dias2=18;
+				break;
+			case 19:case 20:case 21:case 22:case 23:
+				$dias=18;
+				$dias2=20;
+				break;
+			default:
+				$dias=20;
+				$dias2=22;
+				break;
+		}
+		$result->disponibles=floor(($diff->days-($diff->y*365))*$dias2/365);
+		$result->extra=$dias2-$result->disponibles;
+		$result->de_solicitud=0;
+		if($dias_disponibles=$this->solicitudes_model->getDiasDisponibles($result->id)){
+			$result->de_solicitud=$dias_disponibles;
+			$result->disponibles += (int)$dias_disponibles;
+		}
+		$result->acumulados=$this->solicitudes_model->getAcumulados($result->id);</pre
+>> ####cambia_estatus_comprobante()
+Actualiza la aceptación o rechazo del comprobante cargado en la solicitud de comprobación de gastos
+>> ####registra_solicitud()
+Registra e identifica el tipo de solicitud para ligarla con otras tablas, por ejemplo:
+Detalle_Viaticos cuando la solicitud es de Víaticos, Comprobantes si es solicitud de Comprobación de Gastos de Viaje
+Carga los archivos adjuntos a las solicitudes y envía notificación por correo electrónico
+>> ####autorizar_solicitud()
+Autoriza la solicitud, identifica el estatus nuevo y notifica por correo electrónico
+>> ####confirmar_anticipo()
+Guarda el anticipo para la Solicitud de Viáticos
+>> ####rechazar_solicitud()
+Guarda la información de rechazo y notifica por correo electrónico al que corresponde
+>> ####sendMail()
+Envía el mensaje a los destinatarios solicitados por parámetro
+>> ####actualiza_dias_disponibles()
+actualiza los días de las solicitudes de vacaciones que inician el período y que han sido autorizadas
+>> ####genera_excel()
+Exporta el detalle de las solicitudes de Viáticos
+>> ####leeXML()
+Recibe la factura y la interpreta, regresa el json de los datos relevantes para la Comprobación de Gastos de Viaje
