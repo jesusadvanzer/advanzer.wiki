@@ -4,3 +4,7 @@ En el archivo /application/controllers/Main.php es necesario cambiar el destinat
 La base de datos advanzer_ch_pruebas es la que se usa de pruebas y va ligada al puerto 5000; es necesario establecerlo en /application/config/database.php y para test y desarrollo monté un servidor en mi máquina local
 
 Se generan backups de martes a sábado de los cambios realizados el día anterior y se guardan en /opt/rh/backups
+
+El branch test es el actualizado en el puerto 5000 (apache_dir/pruebas/advanzer)
+
+El branch master es el actualizado en el puerto 3000 (apache_dir/advanzer)
